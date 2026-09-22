@@ -1,80 +1,84 @@
-"""BrowserGateway: DrissionPage wrapper for local Chrome with isolated profile."""
+"""BrowserGateway: local Chrome + independent user-data-dir."""
 
 from __future__ import annotations
 
 import time
-from typing import Any
-
-try:
-    from DrissionPage import ChromiumOptions, ChromiumPage
-except ImportError:  # pragma: no cover - unit tests without DrissionPage
-    ChromiumOptions = None  # type: ignore[assignment, misc]
-    ChromiumPage = None  # type: ignore[assignment, misc]
+from pathlib import Path
+from typing import Any, Optional
 
 
 class BrowserGateway:
-    """Launch/attach local Chrome using an isolated user-data-dir.
+    """Launch/attach local Chromium via DrissionPage."""
 
-    Uses DrissionPage ``ChromiumOptions`` / ``ChromiumPage``. Import is
-    optional at module level so unit tests can monkeypatch the classes.
-    """
-
-    def __init__(self, config: Any) -> None:
+    def __init__(self, config: Any = None) -> None:
         self.config = config
         self._page: Any = None
 
-    def _build_options(self) -> Any:
-        if ChromiumOptions is None:
-            raise ImportError(
-                "DrissionPage is not installed; install requirements.txt first"
-            )
-        co = ChromiumOptions()
-        browser = getattr(self.config, "browser", None)
-        user_data_dir = getattr(browser, "user_data_dir", "") or ""
-        if user_data_dir:
-            co.set_user_data_dir(str(user_data_dir))
-        debug_port = getattr(browser, "debug_port", 9222)
-        if debug_port:
-            co.set_local_port(int(debug_port))
-        executable_path = getattr(browser, "executable_path", "") or ""
-        if executable_path:
-            co.set_browser_path(str(executable_path))
+    @property
+    def tab(self) -> Any:
+        return self._page
 
-        # Default: visible window (show_window=True). Only headless when asked.
-        show_window = bool(getattr(browser, "show_window", True))
-        task = getattr(self.config, "task", None)
-        task_headless = bool(getattr(task, "headless", False))
-        if (not show_window) or task_headless:
+    def _build_options(self) -> Any:
+        from DrissionPage import ChromiumOptions
+
+        co = ChromiumOptions()
+        user_data = getattr(self.config, "user_data_dir", None) or getattr(
+            self.config, "browser_user_data_dir", None
+        )
+        if not user_data:
+            from app.core.paths import browser_profile_dir
+
+            user_data = str(browser_profile_dir())
+        Path(user_data).mkdir(parents=True, exist_ok=True)
+        # DrissionPage API is set_user_data_path (not set_user_data_dir)
+        co.set_user_data_path(str(user_data))
+
+        exe = getattr(self.config, "executable_path", None) or getattr(
+            self.config, "browser_executable_path", None
+        )
+        if exe:
+            co.set_browser_path(str(exe))
+
+        port = getattr(self.config, "debug_port", 9222)
+        if port:
+            co.set_local_port(int(port))
+
+        show = getattr(self.config, "show_window", True)
+        if show is False:
             co.headless(True)
+
         return co
 
     def open(self) -> Any:
-        """Attach to an existing debug-port Chrome or launch a new one."""
-        if ChromiumPage is None:
-            raise ImportError(
-                "DrissionPage is not installed; install requirements.txt first"
-            )
-        co = self._build_options()
-        # ChromiumPage(co) attaches when a matching local-port instance exists.
-        self._page = ChromiumPage(co)
-        return self._page
+        from DrissionPage import ChromiumPage
 
-    @property
-    def tab(self) -> Any:
-        if self._page is None:
-            raise RuntimeError("Browser is not open; call open() first")
+        self._page = ChromiumPage(self._build_options())
         return self._page
 
     def goto(self, url: str) -> None:
-        self.tab.get(url)
+        if self._page is None:
+            self.open()
+        self._page.get(url)
 
     def sleep_s(self, seconds: float) -> None:
         time.sleep(seconds)
 
+    def screenshot(self, name: str) -> Optional[Path]:
+        try:
+            from app.core.paths import screenshots_dir
+
+            out = screenshots_dir() / f"{name}.png"
+            if self._page is not None:
+                self._page.get_screenshot(path=str(out))
+                return out
+        except Exception:
+            return None
+        return None
+
     def close(self) -> None:
-        if self._page is None:
-            return
-        quit_fn = getattr(self._page, "quit", None)
-        if callable(quit_fn):
-            quit_fn()
+        try:
+            if self._page is not None:
+                self._page.quit()
+        except Exception:
+            pass
         self._page = None

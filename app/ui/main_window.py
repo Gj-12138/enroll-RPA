@@ -49,7 +49,22 @@ class MainWindow(FluentWindow):
         self.resize(960, 640)
         self.setMinimumSize(800, 520)
 
+        self._wire_task_page()
         self._setup_logger()
+
+    def _wire_task_page(self) -> None:
+        """Bind BrowserGateway + TaskRunner factory so toolbar buttons work."""
+        try:
+            from app.browser.gateway import BrowserGateway
+            from app.core.config import load_config
+            from app.core.task_runner import TaskRunner
+        except ImportError:
+            return
+
+        cfg = load_config()
+        gateway = BrowserGateway(cfg)
+        self.task_page.bind_gateway(gateway)
+        self.task_page.bind_runner_factory(lambda: TaskRunner(cfg))
 
     def _setup_logger(self) -> None:
         """Mirror app logs onto the log page (only log surface in the UI)."""
@@ -63,16 +78,22 @@ class MainWindow(FluentWindow):
 
         try:
             setup_logger(callback=_on_log)
-        except Exception:  # noqa: BLE001 - logging must not block UI start
+        except Exception:  # noqa: BLE001
             pass
 
-    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt naming
+    def closeEvent(self, event: Any) -> None:  # noqa: N802
         runner = getattr(self.task_page, "_runner", None)
         if runner is not None:
             try:
                 if runner.isRunning():
                     runner.requestInterruption()
                     runner.wait(1500)
+            except Exception:  # noqa: BLE001
+                pass
+        gateway = getattr(self.task_page, "_gateway", None)
+        if gateway is not None:
+            try:
+                gateway.close()
             except Exception:  # noqa: BLE001
                 pass
         super().closeEvent(event)

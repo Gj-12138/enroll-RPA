@@ -42,12 +42,14 @@ class TaskRunner(QThread):
 
     def _run(self, cfg: Any, username: str, password: str) -> Optional[str]:
         from app.browser.gateway import BrowserGateway
+        from app.browser.slider_captcha import SliderCaptchaSolver
         from app.flows.login_flow import LoginFlow
         from app.pages.login_page import LoginPage
 
         gateway = BrowserGateway(cfg)
         page = LoginPage(gateway)
-        flow = LoginFlow(gateway, page)
+        captcha = SliderCaptchaSolver(gateway, log=self.log_line.emit)
+        flow = LoginFlow(gateway, page, captcha_solver=captcha)
 
         self.log_line.emit("打开浏览器")
         self.step_changed.emit(0, "进行中")

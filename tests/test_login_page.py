@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
+
+import pytest
 
 from app.pages.login_page import (
     FORM_CSS,
@@ -32,20 +35,69 @@ class FakeEle:
 
 
 class FakeRoot:
+    """Minimal stand-in for a DrissionPage scope (page or element)."""
+
     def __init__(self, mapping: dict) -> None:
         self._mapping = mapping
         self.requested: list[str] = []
 
-    def ele(self, locator: str, timeout: float = 0):
+    def ele(self, locator: str, index: int = 1, timeout: float | None = None):
         assert locator.startswith("css:")
         css = locator[4:]
         self.requested.append(css)
         return self._mapping.get(css)
 
 
+class CallablePage(FakeRoot):
+    """Mirrors DrissionPage: the page itself is callable as ``page(locator)``.
+
+    ``page()`` with no locator raises
+    ``TypeError: __call__() missing 1 required positional argument: 'locator'``.
+    """
+
+    def __init__(self, mapping: dict) -> None:
+        super().__init__(mapping)
+        self.called = 0
+
+    def __call__(self, locator, index: int = 1, timeout: float | None = None):
+        self.called += 1
+        return self.ele(locator, index=index, timeout=timeout)
+
+
+class GatewayWithTabProperty:
+    """BrowserGateway-style: ``tab`` is a property returning the page."""
+
+    def __init__(self, page: object) -> None:
+        self._page = page
+
+    @property
+    def tab(self):
+        return self._page
+
+
+class GatewayWithTabMethod:
+    """Alternative gateway: ``tab`` is a zero-argument accessor method."""
+
+    def __init__(self, page: object) -> None:
+        self._page = page
+
+    def tab(self):
+        return self._page
+
+
 class Source:
     def __init__(self, form: FakeRoot) -> None:
         self.tab = FakeRoot({FORM_CSS: form})
+
+
+def _form_with_controls() -> FakeRoot:
+    return FakeRoot(
+        {
+            USER_CSS: FakeEle("input"),
+            PWD_CSS: FakeEle("input"),
+            LOGIN_BTN_CSS: FakeEle("button"),
+        }
+    )
 
 
 def _attr(tag: str, name: str) -> str | None:
@@ -129,3 +181,52 @@ def test_lock_form_lookup_stays_inside_form() -> None:
     page.type_account("x")
     assert USER_CSS in form.requested
     assert user.inputs == ["x"]
+
+
+# --- regression: a DrissionPage page is callable, so ``tab()`` must not fire ---
+
+
+def test_wait_ready_does_not_call_a_callable_page() -> None:
+    form = _form_with_controls()
+    page = CallablePage({FORM_CSS: form})
+    login = LoginPage(page)
+
+    assert login.wait_ready(timeout=1.0) is form
+    assert page.called == 0  # page() would raise TypeError: missing 'locator'
+    assert login.form is form
+
+
+def test_wait_ready_accepts_gateway_with_tab_property() -> None:
+    form = _form_with_controls()
+    page = CallablePage({FORM_CSS: form})
+
+    assert LoginPage(GatewayWithTabProperty(page)).wait_ready(timeout=1.0) is form
+    assert page.called == 0
+
+
+def test_wait_ready_accepts_gateway_with_tab_method() -> None:
+    form = _form_with_controls()
+    page = FakeRoot({FORM_CSS: form})
+
+    assert LoginPage(GatewayWithTabMethod(page)).wait_ready(timeout=1.0) is form
+
+
+def test_wait_ready_fails_fast_when_no_page_is_attached() -> None:
+    login = LoginPage(GatewayWithTabProperty(None))
+    started = time.monotonic()
+
+    with pytest.raises(RuntimeError, match="browser page not ready"):
+        login.wait_ready(timeout=10.0)
+
+    assert time.monotonic() - started < 1.0  # bug surfaced, not retried 10s
+
+
+def test_wait_ready_times_out_with_actionable_message() -> None:
+    login = LoginPage(CallablePage({}))
+
+    with pytest.raises(TimeoutError) as excinfo:
+        login.wait_ready(timeout=0.3)
+
+    message = str(excinfo.value)
+    assert "login form not ready within" in message
+    assert FORM_CSS in message

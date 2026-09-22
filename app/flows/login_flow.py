@@ -1,14 +1,15 @@
 """Login flow: fixed step order from docs/登录操作流程.md.
 
 open browser → sleep 2 → goto LOGIN_URL → sleep 3 → wait_ready →
-lock form → type account → type password → click login.
+lock form → type account → type password → click login →
+(if captcha_solver) listen gen → ddddocr match → drag slider.
 
 Browser open/goto/sleep go through the gateway so tests can mock them.
 """
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 LOGIN_URL = (
     "https://login.hnzwfw.gov.cn/login/index"
@@ -27,9 +28,15 @@ class LoginFlow:
 
     LOGIN_URL = LOGIN_URL
 
-    def __init__(self, gateway: Any, login_page: Any) -> None:
+    def __init__(
+        self,
+        gateway: Any,
+        login_page: Any,
+        captcha_solver: Optional[Any] = None,
+    ) -> None:
         self.gateway = gateway
         self.login_page = login_page
+        self.captcha_solver = captcha_solver
 
     def run(self, username: str, password: str) -> LoginResult:
         step = "open_browser"
@@ -65,10 +72,18 @@ class LoginFlow:
             step = "type_password"
             self.login_page.type_password(password)
 
-            # 9. real click on login button
+            # 9. real click on login button (captcha/gen fires right after)
             step = "click_login"
+            if self.captcha_solver is not None:
+                # 监听必须在点击前挂上，否则可能丢包
+                self.captcha_solver.arm()
             self.login_page.click_login()
 
-            return LoginResult(True, "登录按钮已点击", "done")
+            # 10. slider captcha (login.hnzwfw.gov.cn / tianai-captcha)
+            if self.captcha_solver is not None:
+                step = "solve_slider"
+                self.captcha_solver.solve()
+
+            return LoginResult(True, "登录完成（含滑块）" if self.captcha_solver else "登录按钮已点击", "done")
         except Exception as exc:  # noqa: BLE001 — report step failure to caller
             return LoginResult(False, str(exc) or type(exc).__name__, step)

@@ -71,6 +71,31 @@ def test_run_follows_fixed_order_with_fixed_sleeps() -> None:
     ]
 
 
+class FakeCaptchaSolver:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def arm(self) -> None:
+        self.calls.append(("arm",))
+
+    def solve(self) -> bool:
+        self.calls.append(("solve",))
+        return True
+
+
+def test_run_solves_slider_after_click_login() -> None:
+    gw = FakeGateway()
+    page = FakeLoginPage()
+    captcha = FakeCaptchaSolver()
+    result = LoginFlow(gw, page, captcha).run("user01", "secret")
+
+    assert result.success is True
+    assert result.step == "done"
+    assert captcha.calls == [("arm",), ("solve",)]
+    # arm 必须在 click_login 之前
+    assert page.calls[-1] == ("click_login",)
+
+
 def test_run_reports_failing_step() -> None:
     gw = FakeGateway()
     page = FakeLoginPage()
@@ -84,3 +109,17 @@ def test_run_reports_failing_step() -> None:
     assert result.success is False
     assert result.step == "type_password"
     assert "pwd missing" in result.message
+
+
+def test_run_reports_slider_failure_step() -> None:
+    gw = FakeGateway()
+    page = FakeLoginPage()
+
+    class BoomCaptcha(FakeCaptchaSolver):
+        def solve(self) -> bool:
+            raise RuntimeError("match failed")
+
+    result = LoginFlow(gw, page, BoomCaptcha()).run("u", "p")
+    assert result.success is False
+    assert result.step == "solve_slider"
+    assert "match failed" in result.message
