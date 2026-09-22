@@ -1,0 +1,9 @@
+.tmp/
+.pytest-tmp/
+.pytest_cache/
+__pycache__/
+*.pyc
+.dump_task.txt
+.mw.txt
+pytest_out.txt
+
