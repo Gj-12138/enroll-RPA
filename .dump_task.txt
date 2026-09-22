@@ -1,0 +1,294 @@
+﻿"""Task page: browser toolbar + step progress table. No log widget here."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Optional
+
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtWidgets import QHeaderView, QHBoxLayout, QVBoxLayout
+from qfluentwidgets import (
+    BodyLabel,
+    CardWidget,
+    FluentIcon,
+    PrimaryPushButton,
+    PushButton,
+    TableWidget,
+)
+
+STEPS: tuple[str, ...] = (
+    "鎵撳紑娴忚鍣?,
+    "鎵撳紑鐧诲綍椤?,
+    "绛夊緟鐧诲綍椤靛厓绱?,
+    "濉啓璐﹀彿",
+    "濉啓瀵嗙爜",
+    "鐐瑰嚮鐧诲綍",
+    "鏍￠獙缁撴灉",
+)
+
+
+class _FnThread(QThread):
+    """Run a blocking callable off the UI thread."""
+
+    ok = Signal(str)
+    err = Signal(str)
+
+    def __init__(self, fn: Callable[[], Optional[str]], parent: Any = None) -> None:
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            msg = self._fn()
+            self.ok.emit(str(msg) if msg else "瀹屾垚")
+        except Exception as exc:  # noqa: BLE001 - surface to InfoBar
+            self.err.emit(str(exc))
+
+
+class TaskPage(CardWidget):
+    """浠诲姟鎵ц椤?"""
+
+    def __init__(self, parent: Any = None) -> None:
+        super().__init__(parent)
+        self._gateway: Any = None
+        self._runner: Any = None
+        self._workers: list[QThread] = []
+        self._step_started: dict[int, float] = {}
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
+
+        toolbar = QHBoxLayout()
+        self.connect_btn = PrimaryPushButton(FluentIcon.LINK, "杩炴帴娴忚鍣?, self)
+        self.open_login_btn = PrimaryPushButton(FluentIcon.GLOBE, "鎵撳紑鐧诲綍椤?, self)
+        self.start_btn = PrimaryPushButton(FluentIcon.PLAY, "寮€濮?, self)
+        self.stop_btn = PushButton(FluentIcon.CLOSE, "鍋滄", self)
+        self.stop_btn.setEnabled(False)
+        for btn in (self.connect_btn, self.open_login_btn, self.start_btn, self.stop_btn):
+            toolbar.addWidget(btn)
+        toolbar.addStretch(1)
+        root.addLayout(toolbar)
+
+        self.status_label = BodyLabel("鐘舵€侊細灏辩华    娴忚鍣細鏈繛鎺?, self)
+        root.addWidget(self.status_label)
+
+        self.step_table = TableWidget(self)
+        self.step_table.setColumnCount(3)
+        self.step_table.setHorizontalHeaderLabels(["姝ラ", "鐘舵€?, "鑰楁椂"])
+        self.step_table.setSelectionBehavior(
+            TableWidget.SelectionBehavior.SelectRows
+        )
+        self.step_table.setEditTriggers(TableWidget.EditTrigger.NoEditTriggers)
+        header = self.step_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self._fill_steps()
+        root.addWidget(self.step_table, 1)
+
+        self.connect_btn.clicked.connect(self.on_connect_browser)
+        self.open_login_btn.clicked.connect(self.on_open_login)
+        self.start_btn.clicked.connect(self.on_start)
+        self.stop_btn.clicked.connect(self.on_stop)
+
+    # ----- table helpers -------------------------------------------------
+
+    def _fill_steps(self) -> None:
+        from PySide6.QtWidgets import QTableWidgetItem
+
+        self.step_table.setRowCount(len(STEPS))
+        for i, name in enumerate(STEPS):
+            self.step_table.setItem(i, 0, QTableWidgetItem(name))
+            self.step_table.setItem(i, 1, QTableWidgetItem("绛夊緟"))
+            self.step_table.setItem(i, 2, QTableWidgetItem("鈥?))
+
+    def _set_step_status(self, index: int, status: str, elapsed: str | None = None) -> None:
+        from PySide6.QtWidgets import QTableWidgetItem
+
+        if not (0 <= index < self.step_table.rowCount()):
+            return
+        item = self.step_table.item(index, 1)
+        if item is not None:
+            item.setText(status)
+        if elapsed is not None:
+            t = self.step_table.item(index, 2)
+            if t is not None:
+                t.setText(elapsed)
+
+    def reset_progress(self) -> None:
+        self._fill_steps()
+        self._step_started.clear()
+
+    # ----- config / browser ---------------------------------------------
+
+    def _config(self) -> Any:
+        from app.core.config import load_config
+
+        return load_config()
+
+    def _ensure_gateway(self) -> Any:
+        if self._gateway is None:
+            from app.browser.gateway import BrowserGateway
+
+            self._gateway = BrowserGateway(self._config())
+        return self._gateway
+
+    def _run_bg(self, fn: Callable[[], Optional[str]], ok_msg: str) -> None:
+        from app.ui.main_window import show_error, show_success
+
+        worker = _FnThread(fn, self)
+        self._workers.append(worker)
+
+        def _ok(msg: str) -> None:
+            self.status_label.setText(f"鐘舵€侊細{msg}    娴忚鍣細宸茶繛鎺?)
+            show_success(self, ok_msg, msg)
+            self._reap(worker)
+
+        def _err(msg: str) -> None:
+            self.status_label.setText(f"鐘舵€侊細澶辫触    娴忚鍣細鏈繛鎺?)
+            show_error(self, "鎿嶄綔澶辫触", msg)
+            self._reap(worker)
+
+        worker.ok.connect(_ok)
+        worker.err.connect(_err)
+        worker.start()
+
+    def _reap(self, worker: QThread) -> None:
+        if worker in self._workers:
+            self._workers.remove(worker)
+        worker.deleteLater()
+
+    def on_connect_browser(self) -> None:
+        def _fn() -> str:
+            gw = self._ensure_gateway()
+            gw.open()
+            return "娴忚鍣ㄥ凡杩炴帴"
+
+        self.status_label.setText("鐘舵€侊細杩炴帴涓€?   娴忚鍣細鈥?)
+        self._run_bg(_fn, "杩炴帴娴忚鍣?)
+
+    def on_open_login(self) -> None:
+        def _fn() -> str:
+            gw = self._ensure_gateway()
+            if self._gateway is not None:
+                try:
+                    _ = gw.tab
+                except RuntimeError:
+                    gw.open()
+            url = getattr(self._config().site, "login_url", "") or ""
+            if not url:
+                raise RuntimeError("鐧诲綍鍦板潃鏈厤缃?)
+            gw.goto(url)
+            return "宸叉墦寮€鐧诲綍椤?
+
+        self.status_label.setText("鐘舵€侊細鎵撳紑鐧诲綍椤碘€?   娴忚鍣細鈥?)
+        self._run_bg(_fn, "鎵撳紑鐧诲綍椤?)
+
+    # ----- TaskRunner ----------------------------------------------------
+
+    def on_start(self) -> None:
+        from app.ui.main_window import show_error, show_warning
+
+        if self._runner is not None and self._runner.isRunning():
+            show_warning(self, "浠诲姟杩涜涓?, "璇峰厛鍋滄褰撳墠浠诲姟")
+            return
+
+        try:
+            from app.core import accounts as accounts_mod
+            from app.core.config import load_config
+            from app.core.task_runner import TaskRunner
+        except ImportError as exc:
+            show_error(self, "鏃犳硶鍚姩", f"TaskRunner 涓嶅彲鐢? {exc}")
+            return
+
+        account = accounts_mod.get_current()
+        if account is None or not account.username:
+            show_warning(self, "鏈€夋嫨璐﹀彿", "璇峰厛鍦ㄣ€岃处鍙风鐞嗐€嶈涓哄綋鍓嶈处鍙?)
+            return
+
+        self.reset_progress()
+        self.status_label.setText("鐘舵€侊細鎵ц涓€?   娴忚鍣細鈥?)
+        self.start_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+
+        runner = TaskRunner(load_config())
+        runner.set_credentials(account.username, account.password)
+        runner.step_changed.connect(self._on_step_changed)
+        runner.finished.connect(self._on_task_finished)
+        try:
+            runner.log_line.connect(self._on_task_log)
+        except Exception:  # noqa: BLE001 - optional
+            pass
+        self._runner = runner
+        runner.start()
+
+    def on_stop(self) -> None:
+        from app.ui.main_window import show_warning
+
+        runner = self._runner
+        if runner is None:
+            return
+        try:
+            if runner.isRunning():
+                runner.requestInterruption()
+                runner.wait(3000)
+        except Exception:  # noqa: BLE001
+            pass
+        self._finish_ui(False, "宸叉墜鍔ㄥ仠姝?)
+        show_warning(self, "宸插仠姝?, "浠诲姟宸茶姹傚仠姝?)
+
+    def _on_step_changed(self, index: int, name: str) -> None:
+        import time
+
+        for i, step_name in enumerate(STEPS):
+            if i < index:
+                self._set_step_status(i, "瀹屾垚")
+        if 0 <= index < len(STEPS):
+            self._step_started.setdefault(index, time.monotonic())
+            label = name or STEPS[index]
+            self._set_step_status(index, f"杩涜涓紙{label}锛?)
+            self.status_label.setText(f"鐘舵€侊細{label}    娴忚鍣細宸茶繛鎺?)
+
+    def _on_task_log(self, line: str) -> None:
+        try:
+            from app.ui.pages.log_page import LogPage
+        except ImportError:
+            return
+        # MainWindow routes live logs; this hook is a no-op placeholder.
+
+    def _on_task_finished(self, success: bool, message: str) -> None:
+        import time
+
+        from app.ui.main_window import show_error, show_success
+
+        for i in range(len(STEPS)):
+            item = self.step_table.item(i, 1)
+            text = item.text() if item is not None else ""
+            if text in ("绛夊緟", "") or text.startswith("杩涜涓?):
+                started = self._step_started.get(i)
+                elapsed = "鈥?
+                if started is not None:
+                    elapsed = f"{time.monotonic() - started:.1f}s"
+                self._set_step_status(i, "瀹屾垚" if success else "涓柇", elapsed)
+            elif text == "瀹屾垚" and self.step_table.item(i, 2) is not None:
+                if self.step_table.item(i, 2).text() == "鈥?:
+                    self.step_table.item(i, 2).setText("鈥?)
+        self._finish_ui(success, message)
+        if success:
+            show_success(self, "鐧诲綍瀹屾垚", message)
+        else:
+            show_error(self, "鐧诲綍澶辫触", message)
+
+    def _finish_ui(self, success: bool, message: str) -> None:
+        state = "瀹屾垚" if success else "澶辫触"
+        self.status_label.setText(f"鐘舵€侊細{state} 鈥?{message}    娴忚鍣細鈥?)
+        self.start_btn.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+        runner = self._runner
+        self._runner = None
+        if runner is not None:
+            try:
+                runner.deleteLater()
+            except Exception:  # noqa: BLE001
+                pass
+

@@ -1,0 +1,12 @@
+{
+  "accounts": [
+    {
+      "id": "19d012d3efd64606b2101448bd9fe5d6",
+      "label": "new",
+      "username": "u",
+      "password": "p2",
+      "remark": "",
+      "enabled": false
+    }
+  ]
+}

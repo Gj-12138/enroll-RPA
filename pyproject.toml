@@ -1,0 +1,17 @@
+[project]
+name = "hnzwfw-login"
+version = "0.1.0"
+description = "河南政务服务网-报名 登录自动化"
+requires-python = ">=3.10"
+dependencies = [
+    "DrissionPage>=4.0",
+    "PySide6>=6.5",
+    "PySide6-Fluent-Widgets>=1.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

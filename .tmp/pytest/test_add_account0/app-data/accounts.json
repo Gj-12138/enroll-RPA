@@ -1,0 +1,12 @@
+{
+  "accounts": [
+    {
+      "id": "32f137353c114ba4920e170cc3376e6e",
+      "label": "主号",
+      "username": "user1",
+      "password": "secret",
+      "remark": "r1",
+      "enabled": true
+    }
+  ]
+}
