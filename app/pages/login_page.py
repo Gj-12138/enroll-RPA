@@ -1,6 +1,6 @@
-﻿"""Login page object: exact CSS locations + click/char-by-char input.
+"""Login page object: exact CSS locations + click/char-by-char input.
 
-Selectors are the current-version exact CSS from docs/鐧诲綍鍏冪礌瀹氫綅.md 搂5.
+Selectors are the current-version exact CSS from docs/登录元素定位.md §5.
 All control lookups after lock_form() stay inside the locked form node.
 """
 
@@ -9,11 +9,11 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
-# Exact CSS from docs/鐧诲綍鍏冪礌瀹氫綅.md 搂5 (do not loosen).
+# Exact CSS from docs/登录元素定位.md §5 (do not loosen).
 FORM_CSS = "form.el-form.el-form--large.el-form--label-right"
 USER_CSS = (
     'input.el-input__inner[type="text"]'
-    '[placeholder="璇疯緭鍏ヨ处鍙?璇佷欢鍙?鎵嬫満鍙?]'
+    '[placeholder="请输入账号/证件号/手机号"]'
 )
 PWD_CSS = 'input.el-input__inner[type="password"]'
 LOGIN_BTN_CSS = (
@@ -50,7 +50,7 @@ def _send_char(ele: Any, ch: str) -> None:
 
 
 def _type_char_by_char(ele: Any, text: str) -> None:
-    """閫愬瓧杈撳叆: one input event / key press per character (Vue v-model)."""
+    """逐字输入: one input event / key press per character (Vue v-model)."""
     for ch in text:
         _send_char(ele, ch)
 
@@ -94,7 +94,7 @@ class LoginPage:
                     btn = _find(form, self.LOGIN_BTN_CSS, timeout=0.2)
                     if user and pwd and btn:
                         return
-            except Exception as exc:  # noqa: BLE001 鈥?poll until deadline
+            except Exception as exc:  # noqa: BLE001 — poll until deadline
                 last_err = exc
             if time.monotonic() >= deadline:
                 raise TimeoutError(
@@ -146,4 +146,3 @@ class LoginPage:
     def click_login(self) -> None:
         """Real click on the login button (type=button, not form submit)."""
         self._login_btn().click()
-

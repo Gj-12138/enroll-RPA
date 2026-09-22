@@ -1,10 +1,9 @@
-"""LoginPage: exact selectors + char-by-char typing (no live site)."""
+"""LoginPage: exact selectors match fixture HTML + char-by-char typing."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-
-import pytest
 
 from app.pages.login_page import (
     FORM_CSS,
@@ -49,25 +48,42 @@ class Source:
         self.tab = FakeRoot({FORM_CSS: form})
 
 
-@pytest.fixture
-def fixture_html() -> str:
-    return FIXTURE.read_text(encoding="utf-8")
+def _attr(tag: str, name: str) -> str | None:
+    m = re.search(rf'{name}="([^"]*)"', tag)
+    return m.group(1) if m else None
 
 
-def test_fixture_contains_exact_selectors(fixture_html: str) -> None:
-    for token in (
-        "el-form el-form--large el-form--label-right",
-        'type="text"',
-        'type="password"',
-        "el-button--primary el-button--large w-full",
-    ):
-        assert token in fixture_html
+def test_selectors_match_fixture_html() -> None:
+    html = FIXTURE.read_text(encoding="utf-8")
+
+    # form
+    assert re.search(
+        r'<form[^>]*class="el-form el-form--large el-form--label-right"', html
+    )
+
+    # account input: type=text + exact placeholder
+    assert (
+        'placeholder="请输入账号/证件号/手机号"' in html
+    )
+    assert re.search(
+        r'<input[^>]*type="text"[^>]*placeholder="请输入账号/证件号/手机号"', html
+    ) or re.search(
+        r'<input[^>]*placeholder="请输入账号/证件号/手机号"[^>]*type="text"', html
+    )
+
+    # password
+    assert re.search(r'<input[^>]*type="password"', html)
+
+    # login button classes
+    assert "el-button--primary el-button--large w-full" in html
 
 
-def test_selector_constants_match_spec() -> None:
+def test_selector_constants_are_exact() -> None:
     assert FORM_CSS == "form.el-form.el-form--large.el-form--label-right"
-    assert "type=\"text\"" in USER_CSS
-    assert "placeholder=" in USER_CSS
+    assert USER_CSS == (
+        'input.el-input__inner[type="text"]'
+        '[placeholder="请输入账号/证件号/手机号"]'
+    )
     assert PWD_CSS == 'input.el-input__inner[type="password"]'
     assert LOGIN_BTN_CSS == "button.el-button.el-button--primary.el-button--large.w-full"
 
@@ -104,7 +120,7 @@ def test_click_login_uses_button_click() -> None:
     assert btn.clicks == 1
 
 
-def test_lock_form_sets_form_and_lookup_stays_inside_form() -> None:
+def test_lock_form_lookup_stays_inside_form() -> None:
     user = FakeEle("input")
     form = FakeRoot({USER_CSS: user, PWD_CSS: FakeEle("input"), LOGIN_BTN_CSS: FakeEle("button")})
     page = LoginPage(Source(form))
