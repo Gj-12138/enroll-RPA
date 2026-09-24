@@ -24,7 +24,9 @@ class MainWindow(FluentWindow):
 
     def __init__(self, parent: Optional[Any] = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("河南政务服务网-报名")
+        from app.core.paths import DISPLAY_NAME
+
+        self.setWindowTitle(DISPLAY_NAME)
 
         from app.ui.pages.account_page import AccountPage
         from app.ui.pages.log_page import LogPage
@@ -53,18 +55,35 @@ class MainWindow(FluentWindow):
         self._setup_logger()
 
     def _wire_task_page(self) -> None:
-        """Bind BrowserGateway + TaskRunner factory so toolbar buttons work."""
+        """Bind BrowserGateway + shared LoginFlow + TaskRunner factory."""
         try:
             from app.browser.gateway import BrowserGateway
+            from app.browser.slider_captcha import SliderCaptchaSolver
             from app.core.config import load_config
             from app.core.task_runner import TaskRunner
+            from app.flows.login_flow import LoginFlow
+            from app.pages.apply_page import ApplyPage
+            from app.pages.login_page import LoginPage
         except ImportError:
             return
 
         cfg = load_config()
         gateway = BrowserGateway(cfg)
+        page = LoginPage(gateway)
+        apply_page = ApplyPage(gateway)
+        captcha = SliderCaptchaSolver(gateway, log=self._log_to_page)
+        flow = LoginFlow(
+            gateway, page, captcha_solver=captcha, apply_page=apply_page
+        )
         self.task_page.bind_gateway(gateway)
+        self.task_page.bind_flow(flow)
         self.task_page.bind_runner_factory(lambda: TaskRunner(cfg))
+
+    def _log_to_page(self, message: str) -> None:
+        try:
+            self.log_page.append_line(message)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _setup_logger(self) -> None:
         """Mirror app logs onto the log page (only log surface in the UI)."""

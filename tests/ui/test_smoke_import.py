@@ -50,7 +50,7 @@ def test_main_window_constructs(qapp, data_root: Path) -> None:
     window = MainWindow()
     assert isinstance(window, FluentWindow)
     try:
-        assert window.windowTitle() == "河南政务服务网-报名"
+        assert window.windowTitle() == "河南省安全生产资格考试报名系统"
         assert hasattr(window, "task_page")
         assert hasattr(window, "account_page")
         assert hasattr(window, "log_page")
@@ -68,12 +68,24 @@ def test_task_page_has_toolbar_and_progress(qapp, data_root: Path) -> None:
 
     page = TaskPage()
     try:
-        assert page.connect_btn.text() == "连接浏览器"
-        assert page.open_login_btn.text() == "打开登录页"
         assert page.start_btn.text() == "开始"
         assert page.stop_btn.text() == "停止"
         assert page.step_table.columnCount() == 3
-        assert page.step_table.rowCount() >= 1
+        from app.flows.login_flow import STEP_BUTTON_ORDER, STEP_LABELS
+        from app.ui.pages.task_page import STEPS
+
+        assert "滑块验证" in STEPS
+        assert "点击报名" in STEPS
+        assert "保存并下一步" in STEPS
+        assert "勾选协议并下一步" in STEPS
+        assert "选中首行并下一步" in STEPS
+        assert STEPS.index("滑块验证") == STEPS.index("点击登录") + 1
+        assert STEPS.index("选中首行并下一步") == len(STEPS) - 1
+        assert page.step_table.rowCount() == len(STEPS)
+        # 分步测试：每个步骤一个按钮
+        assert set(page._step_btns) == set(STEP_BUTTON_ORDER)
+        for step, btn in page._step_btns.items():
+            assert btn.text() == STEP_LABELS[step]
     finally:
         page.deleteLater()
 

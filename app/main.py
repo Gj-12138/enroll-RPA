@@ -17,7 +17,11 @@ def main() -> int:
     from app.ui.main_window import MainWindow
 
     app = QApplication(sys.argv)
-    app.setApplicationName("河南政务服务网-报名")
+    from app.core.paths import APP_NAME, DISPLAY_NAME
+
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(DISPLAY_NAME)
+    app.setOrganizationName(APP_NAME)
     window = MainWindow()
     window.show()
     return app.exec()

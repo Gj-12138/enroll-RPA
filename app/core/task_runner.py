@@ -6,6 +6,8 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QThread, Signal
 
+from app.flows.login_flow import STEP_UI_INDEX
+
 
 class TaskRunner(QThread):
     """Drive one login attempt on a worker thread."""
@@ -40,22 +42,60 @@ class TaskRunner(QThread):
         cfg = self.config or load_config()
         return self._run(cfg, username, password)
 
+    def _on_flow_step(self, step: str, status: str) -> None:
+        idx = STEP_UI_INDEX.get(step, -1)
+        if idx >= 0:
+            self.step_changed.emit(idx, status)
+        label = step
+        try:
+            from app.flows.login_flow import STEP_LABELS
+
+            label = STEP_LABELS.get(step, step)
+        except Exception:  # noqa: BLE001
+            pass
+        self.log_line.emit(f"{label}: {status}")
+
+    def run_parallel_from_config(self) -> Optional[str]:
+        """并行跑账号管理页全部启用账号（每账号独立 user-data）。"""
+        from app.core.config import load_config
+        from app.core.parallel_runner import run_enabled_accounts
+
+        cfg = self.config or load_config()
+
+        def log(msg: str) -> None:
+            self.log_line.emit(msg)
+
+        def on_result(item) -> None:
+            state = "完成" if item.success else "失败"
+            self.log_line.emit(f"[{item.label}] {state}: {item.message}")
+
+        summary = run_enabled_accounts(cfg, log=log, on_result=on_result)
+        message = summary.format_message()
+        self.finished_ok.emit(summary.fail_count == 0, message)
+        return message
+
     def _run(self, cfg: Any, username: str, password: str) -> Optional[str]:
         from app.browser.gateway import BrowserGateway
         from app.browser.slider_captcha import SliderCaptchaSolver
         from app.flows.login_flow import LoginFlow
+        from app.pages.apply_page import ApplyPage
         from app.pages.login_page import LoginPage
 
         gateway = BrowserGateway(cfg)
         page = LoginPage(gateway)
+        apply_page = ApplyPage(gateway)
         captcha = SliderCaptchaSolver(gateway, log=self.log_line.emit)
-        flow = LoginFlow(gateway, page, captcha_solver=captcha)
+        flow = LoginFlow(
+            gateway,
+            page,
+            captcha_solver=captcha,
+            on_step=self._on_flow_step,
+            apply_page=apply_page,
+        )
 
         self.log_line.emit("打开浏览器")
-        self.step_changed.emit(0, "进行中")
         result = flow.run(username, password)
         if result.success:
-            self.step_changed.emit(6, "完成")
             self.finished_ok.emit(True, result.message)
             return result.message
         self.finished_ok.emit(False, result.message)

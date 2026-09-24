@@ -38,6 +38,10 @@ class TaskConfig:
     headless: bool = False
     timeout_s: int = 15
     retry: int = 5
+    # 多账号并行上限（用户约定最多 20；实际并发 = min(max_parallel, 启用账号数)）
+    max_parallel: int = 20
+    # 并行时调试端口起点：base, base+1, …（避开单开默认 9222）
+    parallel_port_base: int = 9300
 
 
 @dataclass

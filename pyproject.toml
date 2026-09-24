@@ -1,7 +1,7 @@
 [project]
-name = "hnzwfw-login"
+name = "hnsafety-exam-apply"
 version = "0.1.0"
-description = "河南政务服务网-报名 登录自动化"
+description = "河南省安全生产资格考试报名系统"
 requires-python = ">=3.10"
 dependencies = [
     "DrissionPage>=4.0",
