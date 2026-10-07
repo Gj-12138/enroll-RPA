@@ -118,6 +118,10 @@ class BrowserGateway:
                     set_arg(arg)
                 except Exception:  # noqa: BLE001
                     pass
+            try:
+                set_arg("--start-maximized")
+            except Exception:  # noqa: BLE001
+                pass
 
         return co
 
@@ -125,7 +129,29 @@ class BrowserGateway:
         from DrissionPage import ChromiumPage
 
         self._page = ChromiumPage(self._build_options())
+        self._maximize_window()
         return self._page
+
+    def _maximize_window(self) -> None:
+        """打开后最大化窗口。"""
+        page = self._page
+        if page is None:
+            return
+        # DrissionPage: page.set.window.max()
+        try:
+            setter = getattr(page, "set", None)
+            window = getattr(setter, "window", None) if setter is not None else None
+            max_fn = getattr(window, "max", None) if window is not None else None
+            if callable(max_fn):
+                max_fn()
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            if callable(getattr(page, "maximize", None)):
+                page.maximize()
+        except Exception:  # noqa: BLE001
+            pass
 
     def goto(self, url: str) -> None:
         if self._page is None:

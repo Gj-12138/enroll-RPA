@@ -117,5 +117,28 @@ def test_get_current_uses_account_current_id(data_root: Path) -> None:
     assert load_config().account.current_id == acc1.id
     assert get_current().id == acc1.id
 
-    set_current("")
+
+def test_get_current_falls_back_when_not_set(data_root: Path) -> None:
+    """未设「当前账号」时回退到第一个启用账号，任务页不再误报未配置。"""
     assert get_current() is None
+    acc1 = add_account("a", "u1", "p1")
+    add_account("b", "u2", "p2")
+    set_current("")
+    # 回退到第一个启用账号
+    assert get_current() is not None
+    assert get_current().id == acc1.id
+
+    from app.core.accounts import ensure_current
+
+    ensured = ensure_current()
+    assert ensured is not None
+    assert load_config().account.current_id == acc1.id
+
+
+def test_delete_current_account_repoints(data_root: Path) -> None:
+    acc1 = add_account("a", "u1", "p1")
+    acc2 = add_account("b", "u2", "p2")
+    set_current(acc1.id)
+    assert delete_account(acc1.id) is True
+    assert load_config().account.current_id == acc2.id
+    assert get_current().id == acc2.id

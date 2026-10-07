@@ -102,17 +102,34 @@ def delete_account(account_id: str, path: Path | None = None) -> bool:
     if len(remaining) == len(accounts):
         return False
     save_accounts(remaining, path)
+    # 若删的是当前账号，改指下一个启用账号
+    try:
+        cfg = load_config()
+        if cfg.account.current_id == account_id:
+            nxt = next((a for a in remaining if a.enabled), None)
+            cfg.account.current_id = nxt.id if nxt else ""
+            save_config(cfg)
+    except Exception:  # noqa: BLE001
+        pass
     return True
 
 
 def get_current(path: Path | None = None) -> Account | None:
-    """Return the account matching ``account.current_id`` from config."""
+    """Return the account matching ``account.current_id``.
+
+    若未设置或 id 已失效，回退到**第一个启用**账号，避免任务页误报
+    「未配置当前账号」（用户只添加账号、没打开「设为当前」时很常见）。
+    """
     cfg = load_config()
     current_id = cfg.account.current_id
-    if not current_id:
-        return None
-    for account in load_accounts(path):
-        if account.id == current_id:
+    accounts = load_accounts(path)
+    if current_id:
+        for account in accounts:
+            if account.id == current_id:
+                return account
+    # 回退：第一个启用账号
+    for account in accounts:
+        if account.enabled and account.id:
             return account
     return None
 
@@ -122,3 +139,19 @@ def set_current(account_id: str) -> None:
     cfg = load_config()
     cfg.account.current_id = account_id
     save_config(cfg)
+
+
+def ensure_current(path: Path | None = None) -> Account | None:
+    """保证 config 里有可用的当前账号；没有则写入第一个启用账号。"""
+    cfg = load_config()
+    accounts = load_accounts(path)
+    if cfg.account.current_id:
+        for account in accounts:
+            if account.id == cfg.account.current_id:
+                return account
+    for account in accounts:
+        if account.enabled and account.id:
+            cfg.account.current_id = account.id
+            save_config(cfg)
+            return account
+    return None

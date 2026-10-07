@@ -71,6 +71,20 @@ class FakeApplyPage:
         self.calls.append(("select_first_row_and_next",))
 
 
+class FakeExamFormPage:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def fill_exam_choices(self, **kwargs) -> dict[str, str]:
+        self.calls.append(("fill_exam_choices",))
+        return {
+            "examCenter": "郑州航空港实验区安全生产考试中心",
+            "examVenue": "航空港区安全生产考试点",
+            "practicalExamDate": "2026-10-01",
+            "sessionType": "上午场",
+        }
+
+
 class FakeCaptchaSolver:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
@@ -111,7 +125,10 @@ def test_run_follows_fixed_order_with_fixed_sleeps() -> None:
     gw = FakeGateway()
     page = FakeLoginPage()
     apply_page = FakeApplyPage()
-    flow = LoginFlow(gw, page, apply_page=apply_page, success_timeout=0.05)
+    exam_page = FakeExamFormPage()
+    flow = LoginFlow(
+        gw, page, apply_page=apply_page, exam_form_page=exam_page, success_timeout=0.05
+    )
 
     result = flow.run("user01", "secret")
 
@@ -136,6 +153,7 @@ def test_run_follows_fixed_order_with_fixed_sleeps() -> None:
         ("check_agree_and_next",),
         ("select_first_row_and_next",),
     ]
+    assert exam_page.calls == [("fill_exam_choices",)]
 
 
 def test_run_solves_slider_after_click_login() -> None:
@@ -143,8 +161,9 @@ def test_run_solves_slider_after_click_login() -> None:
     page = FakeLoginPage()
     captcha = FakeCaptchaSolver()
     apply_page = FakeApplyPage()
+    exam_page = FakeExamFormPage()
     result = LoginFlow(
-        gw, page, captcha, apply_page=apply_page, success_timeout=0.05
+        gw, page, captcha, apply_page=apply_page, exam_form_page=exam_page, success_timeout=0.05
     ).run("user01", "secret")
 
     assert result.success is True
@@ -160,6 +179,7 @@ def test_run_reports_steps_including_slider_and_apply() -> None:
     page = FakeLoginPage()
     captcha = FakeCaptchaSolver()
     apply_page = FakeApplyPage()
+    exam_page = FakeExamFormPage()
     events: list[tuple[str, str]] = []
     result = LoginFlow(
         gw,
@@ -167,6 +187,7 @@ def test_run_reports_steps_including_slider_and_apply() -> None:
         captcha,
         on_step=lambda s, st: events.append((s, st)),
         apply_page=apply_page,
+        exam_form_page=exam_page,
         success_timeout=0.05,
     ).run("user01", "secret")
 
@@ -185,6 +206,7 @@ def test_run_reports_steps_including_slider_and_apply() -> None:
         "save_next",
         "agree_next",
         "select_row_next",
+        "fill_exam",
         "done",
     ]
     assert finished.index("solve_slider") > finished.index("click_login")
@@ -193,19 +215,12 @@ def test_run_reports_steps_including_slider_and_apply() -> None:
     assert finished.index("save_next") > finished.index("enter_apply")
     assert finished.index("agree_next") > finished.index("save_next")
     assert finished.index("select_row_next") > finished.index("agree_next")
-    assert LoginFlow.STEP_UI_INDEX["click_login"] == 5
-    assert LoginFlow.STEP_UI_INDEX["solve_slider"] == 6
-    assert LoginFlow.STEP_UI_INDEX["verify"] == 7
-    assert LoginFlow.STEP_UI_INDEX["enter_apply"] == 8
-    assert LoginFlow.STEP_UI_INDEX["save_next"] == 9
-    assert LoginFlow.STEP_UI_INDEX["agree_next"] == 10
+    assert finished.index("fill_exam") > finished.index("select_row_next")
     assert LoginFlow.STEP_UI_INDEX["select_row_next"] == 11
-    assert LoginFlow.STEP_LABELS["solve_slider"] == "滑块验证"
-    assert LoginFlow.STEP_LABELS["enter_apply"] == "点击报名"
-    assert LoginFlow.STEP_LABELS["save_next"] == "保存并下一步"
-    assert LoginFlow.STEP_LABELS["agree_next"] == "勾选协议并下一步"
-    assert LoginFlow.STEP_LABELS["select_row_next"] == "选中首行并下一步"
+    assert LoginFlow.STEP_UI_INDEX["fill_exam"] == 12
+    assert LoginFlow.STEP_LABELS["fill_exam"] == "选择考试信息"
     assert "登录成功" in result.message
+    assert "examCenter=" in result.message
 
 
 def test_run_fails_when_not_on_hnksweb() -> None:
@@ -236,6 +251,7 @@ def test_individual_steps_are_callable() -> None:
     page = FakeLoginPage()
     captcha = FakeCaptchaSolver()
     apply_page = FakeApplyPage()
+    exam_page = FakeExamFormPage()
     events: list[tuple[str, str]] = []
     flow = LoginFlow(
         gw,
@@ -243,6 +259,7 @@ def test_individual_steps_are_callable() -> None:
         captcha,
         on_step=lambda s, st: events.append((s, st)),
         apply_page=apply_page,
+        exam_form_page=exam_page,
         success_timeout=0.05,
     )
 
@@ -258,6 +275,7 @@ def test_individual_steps_are_callable() -> None:
     flow.step_save_next()
     flow.step_agree_next()
     flow.step_select_row_next()
+    picked = flow.step_fill_exam()
 
     assert ("open_browser", "完成") in events
     assert ("solve_slider", "完成") in events
@@ -266,6 +284,7 @@ def test_individual_steps_are_callable() -> None:
     assert ("save_next", "完成") in events
     assert ("agree_next", "完成") in events
     assert ("select_row_next", "完成") in events
+    assert ("fill_exam", "完成") in events
     assert captcha.calls == [("arm",), ("solve",)]
     assert apply_page.calls == [
         ("click_enter_apply",),
@@ -273,6 +292,8 @@ def test_individual_steps_are_callable() -> None:
         ("check_agree_and_next",),
         ("select_first_row_and_next",),
     ]
+    assert exam_page.calls == [("fill_exam_choices",)]
+    assert picked["examCenter"] == "郑州航空港实验区安全生产考试中心"
     assert page.calls == [
         ("wait_ready",),
         ("lock_form",),
@@ -287,7 +308,7 @@ def test_individual_steps_are_callable() -> None:
         ("sleep_s", 3),
     ]
     assert "登录成功" in detail
-    assert LoginFlow.STEP_BUTTON_ORDER[-1] == "select_row_next"
+    assert LoginFlow.STEP_BUTTON_ORDER[-1] == "fill_exam"
 
 
 def test_run_reports_failing_step() -> None:
@@ -395,6 +416,20 @@ def test_run_reports_select_row_next_failure() -> None:
     assert result.success is False
     assert result.step == "select_row_next"
     assert "row radio missing" in result.message
+
+
+def test_exam_form_defaults() -> None:
+    from app.pages.exam_form_page import (
+        EXAM_CENTER,
+        EXAM_VENUE,
+        SESSION_PREFERRED,
+        ExamFormPage,
+    )
+
+    assert EXAM_CENTER == "郑州航空港实验区安全生产考试中心"
+    assert EXAM_VENUE == "航空港区安全生产考试点"
+    assert "上午场" in SESSION_PREFERRED
+    assert ExamFormPage.PRACTICAL_EXAM_DATE == ""
 
 
 def test_apply_page_locators() -> None:

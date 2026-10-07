@@ -22,6 +22,7 @@ from app.flows.login_flow import (
     STEP_BUTTON_ORDER,
     STEP_CLICK_LOGIN,
     STEP_ENTER_APPLY,
+    STEP_FILL_EXAM,
     STEP_GOTO,
     STEP_LABELS,
     STEP_OPEN_BROWSER,
@@ -48,6 +49,7 @@ STEPS: tuple[str, ...] = (
     "保存并下一步",
     "勾选协议并下一步",
     "选中首行并下一步",
+    "选择考试信息",
 )
 
 _STEP_ICONS = {
@@ -63,6 +65,7 @@ _STEP_ICONS = {
     STEP_SAVE_NEXT: FluentIcon.SEND,
     STEP_AGREE_NEXT: FluentIcon.ACCEPT,
     STEP_SELECT_ROW_NEXT: FluentIcon.CHECKBOX,
+    STEP_FILL_EXAM: FluentIcon.EDIT,
 }
 
 
@@ -207,11 +210,11 @@ class TaskPage(CardWidget):
         return self._flow
 
     def _credentials(self) -> tuple[str, str]:
-        from app.core.accounts import get_current
+        from app.core.accounts import ensure_current, get_current
 
-        account = get_current()
+        account = ensure_current() or get_current()
         if not account:
-            raise RuntimeError("未配置当前账号（请先在「账号管理」设置）")
+            raise RuntimeError("未配置当前账号（请先在「账号管理」添加并启用账号）")
         return account.username, account.password
 
     def _on_flow_step(self, step: str, status: str) -> None:
@@ -266,6 +269,9 @@ class TaskPage(CardWidget):
             if step == STEP_SELECT_ROW_NEXT:
                 flow.step_select_row_next()
                 return f"{label}完成"
+            if step == STEP_FILL_EXAM:
+                picked = flow.step_fill_exam()
+                return f"{label}完成 " + " ".join(f"{k}={v}" for k, v in picked.items())
             return f"未知步骤 {step}"
 
         self._run_bg(job)

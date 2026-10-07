@@ -83,6 +83,10 @@ class AccountForm(CardWidget):
         self.remark_edit.clear()
         self.current_switch.setChecked(False)
 
+    def set_current_default(self, on: bool) -> None:
+        """新增表单时设置「设为当前」默认值。"""
+        self.current_switch.setChecked(bool(on))
+
     def load_account(self, account: Optional[Any], *, is_current: bool = False) -> None:
         if account is None:
             self.reset()

@@ -31,9 +31,11 @@ class TaskRunner(QThread):
         from app.core.config import load_config
 
         cfg = self.config or load_config()
-        account = get_current()
+        from app.core.accounts import ensure_current
+
+        account = ensure_current() or get_current()
         if not account:
-            raise RuntimeError("未配置当前账号")
+            raise RuntimeError("未配置当前账号（请在「账号管理」添加并启用账号）")
         return self._run(cfg, account.username, account.password)
 
     def run_login(self, username: str, password: str) -> Optional[str]:

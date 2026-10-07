@@ -5,7 +5,7 @@ lock form → type account → type password → click login →
 **处理点击登录后弹出的滑块验证码**（监听 gen → 缺口匹配 → 拟人拖拽 → check）→
 **等待跳转业务首页**并判定登录成功 → **点击「点击报名」** →
 **点击「保存并下一步」** → **勾选「同意以上协议」并点「下一步」** →
-**选中表格首行并点「下一步」**。
+**选中表格首行并点「下一步」** → **选择考试中心/考点/日期/场次**。
 
 登录成功 URL（实测）::
 
@@ -46,6 +46,7 @@ STEP_ENTER_APPLY = "enter_apply"
 STEP_SAVE_NEXT = "save_next"
 STEP_AGREE_NEXT = "agree_next"
 STEP_SELECT_ROW_NEXT = "select_row_next"
+STEP_FILL_EXAM = "fill_exam"
 STEP_DONE = "done"
 
 STEP_UI_INDEX: dict[str, int] = {
@@ -61,7 +62,8 @@ STEP_UI_INDEX: dict[str, int] = {
     STEP_SAVE_NEXT: 9,
     STEP_AGREE_NEXT: 10,
     STEP_SELECT_ROW_NEXT: 11,
-    STEP_DONE: 11,
+    STEP_FILL_EXAM: 12,
+    STEP_DONE: 12,
 }
 
 STEP_LABELS: dict[str, str] = {
@@ -77,7 +79,8 @@ STEP_LABELS: dict[str, str] = {
     STEP_SAVE_NEXT: "保存并下一步",
     STEP_AGREE_NEXT: "勾选协议并下一步",
     STEP_SELECT_ROW_NEXT: "选中首行并下一步",
-    STEP_DONE: "选中首行并下一步",
+    STEP_FILL_EXAM: "选择考试信息",
+    STEP_DONE: "选择考试信息",
 }
 
 # 分步测试按钮顺序（不含 done）
@@ -94,6 +97,7 @@ STEP_BUTTON_ORDER: tuple[str, ...] = (
     STEP_SAVE_NEXT,
     STEP_AGREE_NEXT,
     STEP_SELECT_ROW_NEXT,
+    STEP_FILL_EXAM,
 )
 
 
@@ -131,6 +135,7 @@ class LoginFlow:
         on_step: Optional[Callable[[str, str], None]] = None,
         success_timeout: float = 15.0,
         apply_page: Optional[Any] = None,
+        exam_form_page: Optional[Any] = None,
     ) -> None:
         self.gateway = gateway
         self.login_page = login_page
@@ -138,6 +143,7 @@ class LoginFlow:
         self.on_step = on_step
         self.success_timeout = success_timeout
         self.apply_page = apply_page
+        self.exam_form_page = exam_form_page
 
     def _get_apply_page(self) -> Any:
         if self.apply_page is None:
@@ -145,6 +151,13 @@ class LoginFlow:
 
             self.apply_page = ApplyPage(self.gateway)
         return self.apply_page
+
+    def _get_exam_form_page(self) -> Any:
+        if self.exam_form_page is None:
+            from app.pages.exam_form_page import ExamFormPage
+
+            self.exam_form_page = ExamFormPage(self.gateway)
+        return self.exam_form_page
 
     def _report(self, step: str, status: str) -> None:
         if self.on_step is not None:
@@ -289,6 +302,14 @@ class LoginFlow:
 
         self._run_step(STEP_SELECT_ROW_NEXT, _do)
 
+    def step_fill_exam(self) -> dict[str, str]:
+        """依次选择考试中心 → 考试点 → 实操日期 → 场次。"""
+
+        def _do() -> dict[str, str]:
+            return self._get_exam_form_page().fill_exam_choices()
+
+        return self._run_step(STEP_FILL_EXAM, _do)
+
     # ---------- 完整流程 ----------
 
     def run(self, username: str, password: str) -> LoginResult:
@@ -319,9 +340,13 @@ class LoginFlow:
             self.step_agree_next()
             step = STEP_SELECT_ROW_NEXT
             self.step_select_row_next()
+            step = STEP_FILL_EXAM
+            picked = self.step_fill_exam()
             step = STEP_DONE
             self._report(STEP_DONE, "完成")
-            message = detail if detail else "登录成功"
-            return LoginResult(True, message, STEP_DONE)
+            detail_msg = detail if detail else "登录成功"
+            if picked:
+                detail_msg += " | " + " ".join(f"{k}={v}" for k, v in picked.items())
+            return LoginResult(True, detail_msg, STEP_DONE)
         except Exception as exc:  # noqa: BLE001 — report step failure to caller
             return LoginResult(False, str(exc) or type(exc).__name__, step)

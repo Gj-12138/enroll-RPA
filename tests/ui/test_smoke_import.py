@@ -79,8 +79,9 @@ def test_task_page_has_toolbar_and_progress(qapp, data_root: Path) -> None:
         assert "保存并下一步" in STEPS
         assert "勾选协议并下一步" in STEPS
         assert "选中首行并下一步" in STEPS
+        assert "选择考试信息" in STEPS
         assert STEPS.index("滑块验证") == STEPS.index("点击登录") + 1
-        assert STEPS.index("选中首行并下一步") == len(STEPS) - 1
+        assert STEPS.index("选择考试信息") == len(STEPS) - 1
         assert page.step_table.rowCount() == len(STEPS)
         # 分步测试：每个步骤一个按钮
         assert set(page._step_btns) == set(STEP_BUTTON_ORDER)

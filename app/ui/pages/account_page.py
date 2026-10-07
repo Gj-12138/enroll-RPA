@@ -151,6 +151,12 @@ class AccountPage(CardWidget):
 
     def _on_add(self) -> None:
         self.form.reset()
+        # 尚无当前账号时，默认勾选「设为当前」
+        try:
+            has_current = bool(_accounts_mod().get_current())
+        except Exception:  # noqa: BLE001
+            has_current = False
+        self.form.set_current_default(not has_current)
         self.form.show()
 
     def _on_edit(self, account_id: str) -> None:
@@ -200,6 +206,12 @@ class AccountPage(CardWidget):
                 account_id = acc.id
             if values["set_current"] and account_id:
                 mod.set_current(account_id)
+            else:
+                # 新增后若还没有「当前账号」，自动设为当前，避免任务页提示未配置
+                try:
+                    mod.ensure_current()
+                except Exception:  # noqa: BLE001
+                    pass
         except Exception as exc:  # noqa: BLE001
             show_error(self, "保存失败", str(exc))
             return
